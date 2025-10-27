@@ -78,7 +78,7 @@
 /**
  * Default Rx gain in decibels (dB)
  */
-#define SKIQ_RX_GAIN_DEFAULT_dB (+50.0f)
+#define SKIQ_RX_GAIN_DEFAULT_dB (+20.0f)
 
 /**
  * Default sampling rate in samples per second (Hz)

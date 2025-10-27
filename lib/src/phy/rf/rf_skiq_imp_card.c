@@ -226,11 +226,11 @@ double rf_skiq_card_set_tx_gain_db(rf_skiq_card_t* q, uint32_t port_idx, double 
   // Calculate attenuation:
   // - 0dB attenuation -> Maximum gain;
   // - 0dB gain -> Maximum attenuation;
-  double att_dB = max_atten_dB - gain_db;
+  double att_dB = (max_atten_dB - gain_db);
 
   // Check gain range
   if (att_dB < min_atten_dB || att_dB > max_atten_dB) {
-    ERROR("Error port %d:%d the selected gain (%.2f dB) is out of range (%.2f to %.2f dB).\n",
+    ERROR("Error port %d:%d the tx selected gain (%.2f dB) is out of range (%.2f to %.2f dB).\n",
           q->card,
           port_idx,
           gain_db,
@@ -244,6 +244,8 @@ double rf_skiq_card_set_tx_gain_db(rf_skiq_card_t* q, uint32_t port_idx, double 
   // Bound index
   att_index = SRSRAN_MIN(SRSRAN_MAX(att_index, q->param.tx_param->atten_quarter_db_min),
                          q->param.tx_param->atten_quarter_db_max);
+
+  SKIQ_RF_INFO("att_db: %f, att_index: %d\n", att_dB, att_index);
 
   // Calculate equivalent gain
   double actual_gain_dB = max_atten_dB - att_index * 0.25;
@@ -273,18 +275,41 @@ double rf_skiq_card_set_rx_gain_db(rf_skiq_card_t* q, uint32_t port_idx, double 
   // mately 1 dB of gain, with approximately 76 dB of total gain available. For details on the gain table,
   // refer to p. 37 of AD9361 Reference Manual UG-570
 
+  // for X4 the index is aprox .5 dB of gain and the index starts at  195
+
+  skiq_param_t params;
+
+  if (skiq_read_parameters(q->card, &params))
+  {
+    ERROR("read parameters error");
+    return SRSRAN_ERROR;
+  }
+
+  int starting_index = 0;
+  int gain_multiplier = 1;
+
+  if (params.card_param.part_type == skiq_x4)
+  {
+    SKIQ_RF_INFO("Detected x4\n");
+    starting_index = 195;
+    gain_multiplier = 2;
+  }
+
+
   // Check gain range
-  if (gain_db < q->param.rx_param->gain_index_min || gain_db > q->param.rx_param->gain_index_max) {
-    ERROR("Error port %d:%d the selected gain (%.2f dB) is out of range (%d to %d dB).\n",
+  int gain_idx = (int)(gain_db * gain_multiplier) + starting_index;
+  SKIQ_RF_INFO("gain index: %d\n", gain_idx);
+
+  if (gain_idx < q->param.rx_param->gain_index_min || gain_idx > q->param.rx_param->gain_index_max) {
+    ERROR("Error port %d:%d the rx selected gain (%.1f dB)  gain index (%d) is out of range (%d to %d dB).\n",
           q->card,
           port_idx,
           gain_db,
+          gain_idx,
           q->param.rx_param->gain_index_min,
           q->param.rx_param->gain_index_max);
+    gain_idx = q->param.rx_param->gain_index_max;
   }
-
-  // Calculate attenuation index
-  uint16_t gain_idx = (uint16_t)floor(gain_db);
 
   if (port_idx < q->nof_ports) {
     // Set single port gain
@@ -470,15 +495,28 @@ void rf_skiq_card_end_of_burst(rf_skiq_card_t* q)
 
 int rf_skiq_card_set_srate_hz(rf_skiq_card_t* q, uint32_t srate_hz)
 {
+
   for (uint8_t i = 0; i < q->nof_ports; i++) {
     // Set transmitter sampling rate
     if (skiq_write_tx_sample_rate_and_bandwidth(q->card, (skiq_tx_hdl_t)i, srate_hz, srate_hz)) {
       ERROR("Setting Tx sampling rate\n");
     }
 
-    // Set receiver sampling rate
-    if (skiq_write_rx_sample_rate_and_bandwidth(q->card, (skiq_rx_hdl_t)i, srate_hz, srate_hz)) {
-      ERROR("Setting Rx sampling rate\n");
+    skiq_param_t params;
+
+    if (params.card_param.part_type == skiq_x4)
+    {
+        SKIQ_RF_INFO("Detected x4, setting rx handle to B1\n");
+        // Set receiver sampling rate
+        if (skiq_write_rx_sample_rate_and_bandwidth(q->card, (skiq_rx_hdl_t)i+2, srate_hz, srate_hz)) {
+            ERROR("Setting Rx sampling rate\n");
+        }
+    }
+    else {
+        // Set receiver sampling rate
+        if (skiq_write_rx_sample_rate_and_bandwidth(q->card, (skiq_rx_hdl_t)i, srate_hz, srate_hz)) {
+            ERROR("Setting Rx sampling rate\n");
+        }
     }
 
     rf_skiq_rx_port_reset(&q->rx_ports[i]);

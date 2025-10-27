@@ -92,22 +92,51 @@ if(RF_FOUND)
     install(TARGETS srsran_rf_soapy DESTINATION ${LIBRARY_DIR} OPTIONAL)
   endif (SOAPYSDR_FOUND AND ENABLE_SOAPYSDR)
 
+  message(info ${SKIQ_FOUND})
+  # Sidekiq SDK support
   if(SKIQ_FOUND AND ENABLE_SKIQ)
+    # 1) PPS‐test executable
     add_executable(skiq_pps_test skiq_pps_test.c)
-    target_link_libraries(skiq_pps_test ${SKIQ_LIBRARIES} rt pthread m)
+    set_target_properties(skiq_pps_test PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(skiq_pps_test
+      PRIVATE
+        ${SKIQ_LIBRARY}    # e.g. /usr/local/lib/libsidekiq.so
+    )
     add_definitions(-DENABLE_SIDEKIQ)
-    set(SOURCES_SKIQ rf_skiq_imp.c rf_skiq_imp_card.c rf_skiq_imp_port.c)
-    if (ENABLE_RF_PLUGINS)
+
+    # 2) Sidekiq RF driver
+    set(SOURCES_SKIQ
+      rf_skiq_imp.c
+      rf_skiq_imp_card.c
+      rf_skiq_imp_port.c
+    )
+
+    if(ENABLE_RF_PLUGINS)
+      # build as a shared plugin
       add_library(srsran_rf_skiq SHARED ${SOURCES_SKIQ})
-      set_target_properties(srsran_rf_skiq PROPERTIES VERSION ${SRSRAN_VERSION_STRING} SOVERSION ${SRSRAN_SOVERSION})
-      list(APPEND DYNAMIC_PLUGINS srsran_rf_skiq)
-    else (ENABLE_RF_PLUGINS)
+      set_target_properties(srsran_rf_skiq PROPERTIES
+        VERSION   ${SRSRAN_VERSION_STRING}
+        SOVERSION ${SRSRAN_SOVERSION}
+        LINKER_LANGUAGE CXX
+      )
+    else()
+      # build into the static libsrsran_rf.a
       add_library(srsran_rf_skiq STATIC ${SOURCES_SKIQ})
       list(APPEND STATIC_PLUGINS srsran_rf_skiq)
-    endif (ENABLE_RF_PLUGINS)
-    target_link_libraries(srsran_rf_skiq srsran_rf_utils srsran_phy ${SKIQ_LIBRARIES} rt)
-    install(TARGETS srsran_rf_skiq DESTINATION ${LIBRARY_DIR} OPTIONAL)
-  endif(SKIQ_FOUND AND ENABLE_SKIQ)
+    endif()
+
+    target_link_libraries(srsran_rf_skiq
+      PRIVATE
+        srsran_rf_utils
+        srsran_phy
+        ${SKIQ_LIBRARY}    # again, only the .so
+    )
+
+    install(TARGETS srsran_rf_skiq
+      DESTINATION ${LIBRARY_DIR}
+      OPTIONAL
+    )
+  endif()
 
   if (ZEROMQ_FOUND AND ENABLE_ZEROMQ)
     add_definitions(-DENABLE_ZEROMQ)

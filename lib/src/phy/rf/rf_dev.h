@@ -72,7 +72,7 @@ static srsran_rf_plugin_t plugin_file = {"", NULL, &srsran_rf_dev_file};
 static srsran_rf_plugin_t plugin_skiq = {"libsrsran_rf_skiq.so", NULL, NULL};
 #else
 #include "rf_skiq_imp.h"
-static srsran_rf_plugin_t plugin_skiq  = {"", NULL, &srsran_rf_dev_skiq};
+static srsran_rf_plugin_t plugin_skiq  = {"", NULL, &srsran_rf_skiq};
 #endif
 #endif
 

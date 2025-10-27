@@ -387,6 +387,8 @@ int rf_skiq_tx_port_set_lo(rf_skiq_tx_port_t* q, uint64_t lo_freq)
     ERROR("Setting card %d:%d Tx Lo frequency", q->card, (int)q->hdl);
     return SRSRAN_ERROR;
   }
+  SKIQ_RF_INFO("Tx %d:%d Freq %ld\n", q->card, (int)q->hdl, lo_freq);
+
 
   if (skiq_write_tx_filter_path(q->card, q->hdl, filt)) {
     ERROR("Setting card %d:%d Tx filter", q->card, q->hdl);
@@ -403,11 +405,30 @@ int rf_skiq_rx_port_init(rf_skiq_rx_port_t* q, uint8_t card, skiq_rx_hdl_t hdl, 
   q->card = card;
   q->hdl  = hdl;
 
-  // enabling DC offset correction can cause an IQ impairment
-  if (skiq_write_rx_dc_offset_corr(card, hdl, false)) {
-    ERROR("Setting RX DC offset correction");
+  skiq_param_t params;
+
+  if (skiq_read_parameters(card, &params))
+  {
+    ERROR("read parameters error");
     return SRSRAN_ERROR;
   }
+
+  if (params.card_param.part_type != skiq_x4)
+  {
+      // enabling DC offset correction can cause an IQ impairment
+      if (skiq_write_rx_dc_offset_corr(card, hdl, false)) {
+          ERROR("Setting RX DC offset correction");
+          return SRSRAN_ERROR;
+      }
+  }
+  else {
+      // set handle to rx B1
+      q->hdl = skiq_rx_hdl_B1;
+      hdl = q->hdl;
+      SKIQ_RF_INFO("detected x4, setting port to B1: %d\n", hdl);
+  }
+
+  SKIQ_RF_INFO("rx handle: %d\n", hdl);
 
   // set rx gain mode
   if (skiq_write_rx_gain_mode(card, hdl, skiq_rx_gain_manual)) {
@@ -579,6 +600,7 @@ int rf_skiq_rx_port_set_lo(rf_skiq_rx_port_t* q, uint64_t lo_freq)
     ERROR("Setting card %d:%d Rx Lo frequency", q->card, (int)q->hdl);
     return SRSRAN_ERROR;
   }
+  SKIQ_RF_INFO("Rx %d:%d Freq %ld\n", q->card, (int)q->hdl, lo_freq);
 
   if (skiq_write_rx_preselect_filter_path(q->card, q->hdl, filt)) {
     ERROR("Setting card %d:%d Rx filter", q->card, q->hdl);

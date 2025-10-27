@@ -80,7 +80,7 @@
  *
  */
 
-uint32_t rf_skiq_logging_level = SKIQ_LOG_INFO;
+uint32_t rf_skiq_logging_level = SKIQ_LOG_DEBUG;
 
 typedef struct {
   uint32_t nof_cards;
@@ -104,7 +104,7 @@ typedef struct {
 void rf_skiq_suppress_stdout(void* h)
 {
   SKIQ_RF_INFO("Suppressing stdout... lowering logging level to warning\n");
-  rf_skiq_logging_level = SKIQ_LOG_WARNING;
+  rf_skiq_logging_level = SKIQ_LOG_INFO;
 }
 
 static bool rf_skiq_is_streaming(rf_skiq_handler_t* h)
@@ -320,6 +320,10 @@ int rf_skiq_open_multi(char* args, void** h_, uint32_t nof_channels)
   }
   *h_ = h;
 
+  uint32_t cardno = 0;
+  parse_uint32(args, "cardno", 0, &cardno);
+  SKIQ_RF_INFO("cardno: %u\n", cardno);
+
   // Parse main parameters
   parse_uint32(args, "nof_cards", 0, &h->nof_cards);
   parse_uint32(args, "nof_ports", 0, &h->nof_ports);
@@ -349,6 +353,13 @@ int rf_skiq_open_multi(char* args, void** h_, uint32_t nof_channels)
     ERROR("Getting available cards\n");
     return SRSRAN_ERROR;
   }
+  SKIQ_RF_INFO("nof_available_cards: %d\n", nof_available_cards);
+
+  for (int i = 0; i < nof_available_cards; i++)
+  {
+     SKIQ_RF_INFO("card: %d\n", available_cards[i]);
+  }
+
 
   //
   if (h->nof_cards == 0 && h->nof_ports == 0) {
@@ -376,6 +387,7 @@ int rf_skiq_open_multi(char* args, void** h_, uint32_t nof_channels)
   } else if (h->nof_cards == 0 && nof_channels % h->nof_ports == 0) {
     h->nof_cards = nof_channels / h->nof_ports;
   }
+  SKIQ_RF_INFO("nof_cards %u, nof_ports %u\n", h->nof_cards, h->nof_ports);
 
   if (h->nof_cards == 0 || h->nof_cards > nof_available_cards) {
     ERROR("Error invalid number of cards %d, available %d\n", h->nof_cards, nof_available_cards);
@@ -420,14 +432,14 @@ int rf_skiq_open_multi(char* args, void** h_, uint32_t nof_channels)
   }
 
   // Initialise driver
-  if (skiq_init(skiq_xport_type_auto, skiq_xport_init_level_full, available_cards, h->nof_cards)) {
+  if (skiq_init(skiq_xport_type_auto, skiq_xport_init_level_full, (uint8_t *)&cardno, h->nof_cards)) {
     ERROR("Unable to initialise libsidekiq driver\n");
     return SRSRAN_ERROR;
   }
 
   // Initialise each card
   for (uint32_t i = 0; i < h->nof_cards; i++) {
-    if (rf_skiq_card_init(&h->cards[i], available_cards[i], h->nof_ports, &port_opts)) {
+    if (rf_skiq_card_init(&h->cards[i], cardno, h->nof_ports, &port_opts)) {
       return SRSRAN_ERROR;
     }
   }
@@ -495,11 +507,11 @@ int rf_skiq_close(void* h_)
 
 static double rf_skiq_set_srate_hz(rf_skiq_handler_t* h, double srate_hz)
 {
+
   // If the sampling rate is not modified dont bother
   if (h->current_srate_hz == srate_hz) {
     return srate_hz;
   }
-  SKIQ_RF_INFO("Setting sampling rate to %.2f MHz ...\n", srate_hz / 1e6);
 
   // Save streaming state
   bool is_streaming = rf_skiq_is_streaming(h);
@@ -508,6 +520,20 @@ static double rf_skiq_set_srate_hz(rf_skiq_handler_t* h, double srate_hz)
   SKIQ_RF_INFO("  ... Stop Tx/Rx streaming\n");
   rf_skiq_send_end_of_burst(h);
   rf_skiq_stop_rx_stream(h);
+
+  skiq_param_t params;
+
+  if (skiq_read_parameters(h->cards[0].card, &params))
+  {
+    ERROR("read parameters error");
+    return SRSRAN_ERROR;
+  }
+
+  if (params.card_param.part_type == skiq_x4)
+  {
+    SKIQ_RF_INFO("Detected x4\n");
+    srate_hz = 15360000;
+  }
 
   // Set sampling
   SKIQ_RF_INFO("  ... Setting sampling rates to %.2f MHz\n", srate_hz / 1e6);
@@ -950,7 +976,7 @@ int rf_skiq_send_timed_multi(void*  h_,
   return (int)rpm;
 }
 
-rf_dev_t srsran_rf_dev_skiq = {.name                             = "Sidekiq",
+rf_dev_t srsran_rf_skiq = {.name                             = "Sidekiq",
                                .srsran_rf_devname                = rf_skiq_devname,
                                .srsran_rf_start_rx_stream        = rf_skiq_start_rx_stream,
                                .srsran_rf_stop_rx_stream         = rf_skiq_stop_rx_stream,
@@ -985,7 +1011,7 @@ int register_plugin(rf_dev_t** rf_api)
   if (rf_api == NULL) {
     return SRSRAN_ERROR;
   }
-  *rf_api = &srsran_rf_dev_skiq;
+  *rf_api = &srsran_rf_skiq;
   return SRSRAN_SUCCESS;
 }
 #endif /* ENABLE_RF_PLUGINS */
